@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { orderTotal } from "./orderTotal.js";
 import { validateOrder } from "./validateOrder.js";
 
@@ -13,6 +13,9 @@ export function useCheckout({ lines, catalog, createOrder }) {
   const [submitting, setSubmitting] = useState(false);
   const [order, setOrder] = useState(null);
   const [error, setError] = useState(null);
+  // One guard per checkout, inside the hook. A ref changes synchronously, so a second click in the same instant
+  // (before React re-renders and `submitting` becomes true) already sees it.
+  const inFlight = useRef(false);
 
   const toOrder = () => ({
     customer: { name: form.name, email: form.email, phone: form.phone, address: form.address },
@@ -44,7 +47,8 @@ export function useCheckout({ lines, catalog, createOrder }) {
   };
 
   const submit = async () => {
-    if (step !== "resumen" || submitting) return null;
+    if (step !== "resumen" || inFlight.current) return null;
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -56,11 +60,13 @@ export function useCheckout({ lines, catalog, createOrder }) {
       setError(err);
       return null;
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
 
   const reset = () => {
+    inFlight.current = false;
     setStep("datos");
     setForm(EMPTY_FORM);
     setErrors({});
