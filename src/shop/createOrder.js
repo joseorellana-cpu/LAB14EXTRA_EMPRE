@@ -11,6 +11,34 @@
 //    - lines: [{ productId, name, qty, unitPrice }] con el nombre y el precio del CATÁLOGO (el precio de ese momento)
 //
 // Es una función async: devuelve una promesa. Pista: src/test/createOrder.test.js.
+import { validateOrder } from "./validateOrder.js";
+import { orderTotal } from "./orderTotal.js";
+
+let lastId = 0;
+
 export async function createOrder(payload, catalog) {
-  return {};
+  // 1. The server validates the WHOLE order again: it does not trust what the form already checked.
+  const errors = validateOrder(payload, catalog);
+  if (errors.length > 0) throw Object.assign(new Error("Pedido inválido"), { errors });
+
+  // 2. The total is recalculated from the catalog; payload.total and line.price are ignored on purpose.
+  const { subtotal, shipping, total } = orderTotal(payload.lines, catalog);
+
+  // 3. Each line keeps the catalog name and price at the moment of the purchase.
+  const lines = payload.lines.map(({ productId, qty }) => {
+    const product = catalog.find((p) => p.id === productId);
+    return { productId, name: product.name, qty, unitPrice: product.price };
+  });
+
+  lastId += 1;
+  return {
+    id: `PED-${String(lastId).padStart(4, "0")}`,
+    status: "creado",
+    customer: { ...payload.customer },
+    payment: { ...payload.payment },
+    lines,
+    subtotal,
+    shipping,
+    total,
+  };
 }

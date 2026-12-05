@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { validateOrder } from "./validateOrder.js";
+import { orderTotal } from "./orderTotal.js";
 
 export const STEPS = ["datos", "pago", "resumen"];
 export const EMPTY_FORM = { name: "", email: "", phone: "", address: "", method: "card" };
@@ -24,19 +26,83 @@ export const EMPTY_FORM = { name: "", email: "", phone: "", address: "", method:
 //   reset()      vuelve a empezar.
 //
 // Importa validateOrder y orderTotal de "./validateOrder.js" y "./orderTotal.js". Pista: src/test/useCheckout.test.jsx.
+const STEP_FIELDS = {
+  datos: ["name", "email", "phone", "address"],
+  pago: ["payment"],
+};
+
 export function useCheckout({ lines, catalog, createOrder }) {
-  const [step] = useState("datos");
-  return {
-    step,
-    form: EMPTY_FORM,
-    errors: {},
-    submitting: false,
-    order: null,
-    error: null,
-    setField: () => {},
-    next: () => false,
-    back: () => {},
-    submit: async () => null,
-    reset: () => {},
+  const [step, setStep] = useState("datos");
+  // The whole form lives here, in one place, so it survives going back and forth between steps.
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [order, setOrder] = useState(null);
+  const [error, setError] = useState(null);
+  // A ref changes synchronously: two clicks in the same instant see the same state, but not the same ref.
+  const inFlight = useRef(false);
+
+  const toOrder = () => ({
+    customer: { name: form.name, email: form.email, phone: form.phone, address: form.address },
+    lines: lines.map(({ productId, qty, price }) => ({ productId, qty, price })),
+    payment: { method: form.method },
+  });
+
+  const setField = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+
+  const next = () => {
+    const fields = STEP_FIELDS[step];
+    if (!fields) return false;
+    const found = {};
+    for (const { field, code } of validateOrder(toOrder(), catalog)) {
+      if (fields.includes(field)) found[field] = code;
+    }
+    if (Object.keys(found).length > 0) {
+      setErrors(found);
+      return false;
+    }
+    setErrors({});
+    setStep(STEPS[STEPS.indexOf(step) + 1]);
+    return true;
   };
+
+  const back = () => {
+    setErrors({});
+    const index = STEPS.indexOf(step);
+    if (index > 0) setStep(STEPS[index - 1]);
+  };
+
+  const submit = async () => {
+    if (step !== "resumen" || inFlight.current) return null;
+    inFlight.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const payload = toOrder();
+      // Provisional total: the server recalculates it and ignores this one.
+      payload.total = orderTotal(payload.lines, catalog).total;
+      const created = await createOrder(payload);
+      setOrder(created);
+      setStep("confirmado");
+      return created;
+    } catch (failure) {
+      setError(failure);
+      return null;
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const reset = () => {
+    inFlight.current = false;
+    setStep("datos");
+    setForm(EMPTY_FORM);
+    setErrors({});
+    setSubmitting(false);
+    setOrder(null);
+    setError(null);
+  };
+
+  return { step, form, errors, submitting, order, error, setField, next, back, submit, reset };
 }
