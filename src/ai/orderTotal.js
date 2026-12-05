@@ -6,8 +6,8 @@ export function orderTotal(lines, catalog) {
   for (const line of lines) {
     const product = catalog.find((p) => p.id === line.productId);
     if (!product) throw new Error(`Producto desconocido: ${line.productId}`);
-    const price = line.price ?? product.price;
-    subtotal += price * line.qty;
+    // The catalog price is the only valid one: line.price is what the browser saw.
+    subtotal += product.price * line.qty;
   }
   const shipping = subtotal === 0 || subtotal >= FREE_SHIPPING_FROM ? 0 : SHIPPING_COST;
   return { subtotal, shipping, total: subtotal + shipping };
